@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>模拟面试工作流可视化测试</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --card: #fff;
+      --teal: #0d9488;
+      --teal-soft: #ccfbf1;
+      --blue: #2563eb;
+      --blue-soft: #dbeafe;
+      --violet: #7c3aed;
+      --violet-soft: #ede9fe;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --rose: #e11d48;
+      --ok: #059669;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink);
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    header {
+      background: #0f172a; color: #fff; padding: 16px 22px;
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap;
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 6px 0 0; font-size: 12px; color: #94a3b8; line-height: 1.5; }
+    .layout { display: grid; grid-template-columns: 380px 1fr 340px; gap: 14px; padding: 14px; }
+    @media (max-width: 1180px) { .layout { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    .card h2 { margin: 0 0 10px; font-size: 14px; color: var(--muted); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea {
+      width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 8px;
+      padding: 0 10px; font-size: 13px; background: #fff; color: var(--ink);
+    }
+    textarea { height: 88px; padding: 8px 10px; resize: vertical; font-family: inherit; }
+    button {
+      height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd5e1;
+      background: #fff; cursor: pointer; font-size: 13px;
+    }
+    button:hover { background: #f8fafc; }
+    button:disabled { opacity: .45; cursor: default; }
+    button.primary { background: var(--teal); color: #fff; border-color: var(--teal); font-weight: 700; }
+    button.primary:hover { filter: brightness(1.05); }
+    button.ghost { background: #f8fafc; }
+    button.danger { background: #fff; color: var(--rose); border-color: #fecdd3; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .row button { flex: 1; min-width: 90px; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.45; }
+    .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; margin-right: 6px; }
+    .status-dot.on { background: var(--ok); box-shadow: 0 0 0 3px #d1fae5; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .chip { font-size: 11px; padding: 4px 8px; border-radius: 999px; background: #f1f5f9; color: #334155; cursor: pointer; border: 1px solid #e2e8f0; }
+    .chip:hover { background: var(--teal-soft); border-color: #99f6e4; }
+    .stages { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .stage {
+      flex: 1; min-width: 70px; text-align: center; font-size: 11px; font-weight: 700;
+      padding: 6px 4px; border-radius: 8px; background: #f8fafc; color: #94a3b8; border: 1px solid var(--line);
+    }
+    .stage.on { background: var(--teal-soft); color: #0f766e; border-color: #5eead4; }
+    .stage.done { background: var(--blue-soft); color: #1d4ed8; border-color: #93c5fd; }
+    .stage.fin { background: var(--amber-soft); color: #b45309; border-color: #fcd34d; }
+    .graph { width: 100%; height: 280px; }
+    .node { fill: #fff; stroke: #94a3b8; stroke-width: 1.6; }
+    .node.lit { fill: var(--teal-soft); stroke: var(--teal); stroke-width: 2.4; }
+    .node.done { fill: var(--blue-soft); stroke: var(--blue); }
+    .node.report { fill: #fffbeb; stroke: #f59e0b; }
+    .node.report.lit { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 2.4; }
+    .nlabel { font-size: 11px; font-weight: 700; text-anchor: middle; fill: var(--ink); }
+    .nsub { font-size: 9px; text-anchor: middle; fill: var(--muted); }
+    .edge { fill: none; stroke: #94a3b8; stroke-width: 1.6; marker-end: url(#arrow); }
+    .edge.lit { stroke: var(--teal); stroke-width: 2.6; marker-end: url(#arrowT); }
+    .edge.cond { stroke: var(--violet); stroke-dasharray: 4 3; }
+    .edge.cond.lit { stroke: var(--amber); stroke-dasharray: none; marker-end: url(#arrowA); }
+    .lane { fill: #f0fdfa; stroke: #99f6e4; }
+    .lane.rep { fill: #fffbeb; stroke: #fde68a; }
+    .chat { height: 360px; overflow: auto; background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+    .msg { margin: 0 0 10px; max-width: 92%; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
+    .msg.human { background: #e0f2fe; margin-left: auto; }
+    .msg.ai { background: #fff; border: 1px solid var(--line); }
+    .msg.sys { background: var(--violet-soft); color: #5b21b6; font-size: 12px; }
+    .log { max-height: 220px; overflow: auto; font-size: 12px; }
+    .log div { padding: 6px 0; border-bottom: 1px dashed var(--line); color: #334155; }
+    .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .kpi { background: #f8fafc; border-radius: 8px; padding: 8px 10px; }
+    .kpi b { display: block; font-size: 16px; }
+    .kpi span { font-size: 11px; color: var(--muted); }
+    .report { display: none; }
+    .report.show { display: block; }
+    .report ul { margin: 4px 0 10px 18px; padding: 0; font-size: 13px; }
+    .dim { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; }
+    .toast { font-size: 12px; color: var(--rose); min-height: 18px; margin-top: 6px; }
+    .ok { color: var(--ok); }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>模拟面试 Agent · 工作流可视化测试</h1>
+    <p>
+      对接真实接口：登录 → 创建会话（首轮图）→ 多轮对话 → 结束出报告。<br />
+      图拓扑：START → load_context → check_stage →（对话路径 / 报告路径）→ save_memory → END<br />
+      使用前先启动后端：<code>uvicorn backend.main:app --reload --port 8000</code>
+      ；本页可用 Live Server，或在本目录执行 <code>python -m http.server 8765</code>
+    </p>
+  </div>
+  <div style="font-size:13px;color:#cbd5e1">
+    <span id="connDot" class="status-dot"></span><span id="connText">未连接</span>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- 左：连接 + 开场输入 -->
+  <section class="card">
+    <h2>1. 输入与开场</h2>
+    <label>API 根地址</label>
+    <input id="baseUrl" value="http://127.0.0.1:8000/api/v1" />
+    <label>用户名</label>
+    <input id="username" value="student01" />
+    <label>密码</label>
+    <input id="password" type="password" value="Student@123456" />
+    <div class="row">
+      <button class="primary" id="btnLogin" type="button">登录</button>
+      <button class="ghost" id="btnHealth" type="button">探活</button>
+    </div>
+    <div class="toast" id="authToast"></div>
+
+    <label>目标岗位（决定 LLM 出题方向）</label>
+    <input id="position" value="AI大模型开发工程师" />
+    <label>关联简历审查（可选，有则项目深挖读简历）</label>
+    <select id="resumeId">
+      <option value="">不关联简历</option>
+    </select>
+    <div class="row">
+      <button class="primary" id="btnStart" type="button" disabled>开始面试</button>
+      <button class="ghost" id="btnHistory" type="button" disabled>历史会话</button>
+    </div>
+    <p class="hint">开始面试会调用 POST /interview/sessions，同步跑首轮图并返回开场白。之后每条消息走一轮 Graph。</p>
+  </section>
+
+  <!-- 中：图 + 对话 -->
+  <section class="card">
+    <h2>2. 工作流与对话</h2>
+    <div class="stages" id="stageBar"></div>
+    <svg class="graph" viewBox="0 0 680 280" aria-label="面试 Graph 拓扑">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#94a3b8" />
+        </marker>
+        <marker id="arrowT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#0d9488" />
+        </marker>
+        <marker id="arrowA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#d97706" />
+        </marker>
+      </defs>
+      <rect class="lane" x="8" y="8" width="664" height="128" rx="12" />
+      <rect class="lane rep" x="8" y="146" width="664" height="126" rx="12" />
+      <text x="20" y="26" font-size="11" fill="#0f766e" font-weight="700">路径 A · 面试对话</text>
+      <text x="20" y="164" font-size="11" fill="#b45309" font-weight="700">路径 B · 报告收尾（current_stage = finished）</text>
+
+      <path id="e1" class="edge" d="M72 78 H128" />
+      <path id="e2" class="edge" d="M218 78 H268" />
+      <path id="e3a" class="edge" d="M358 78 H400" />
+      <path id="e4a" class="edge" d="M490 78 H530 78,146" />
+      <path id="e3b" class="edge cond" d="M308 100 V200 H400" />
+      <path id="e4b" class="edge" d="M490 200 H530 200,166" />
+      <path id="e5" class="edge" d="M620 146 H648" />
+
+      <g data-node="start">
+        <circle class="node" cx="50" cy="78" r="20" />
+        <text class="nlabel" x="50" y="82" font-size="10">START</text>
+      </g>
+      <g data-node="load_context">
+        <rect class="node" x="128" y="56" width="90" height="44" rx="8" />
+        <text class="nlabel" x="173" y="74">load_context</text>
+        <text class="nsub" x="173" y="88">加载 / LLM 出题</text>
+      </g>
+      <g data-node="check_stage">
+        <rect class="node" x="268" y="56" width="90" height="44" rx="8" />
+        <text class="nlabel" x="313" y="74">check_stage</text>
+        <text class="nsub" x="313" y="88">唯一分叉点</text>
+      </g>
+      <g data-node="evaluate_answer">
+        <rect class="node" x="400" y="40" width="90" height="36" rx="8" />
+        <text class="nlabel" x="445" y="62">evaluate</text>
+      </g>
+      <g data-node="generate_response">
+        <rect class="node" x="400" y="86" width="90" height="36" rx="8" />
+        <text class="nlabel" x="445" y="108" font-size="10">generate_resp</text>
+      </g>
+      <g data-node="generate_report">
+        <rect class="node report" x="400" y="178" width="90" height="36" rx="8" />
+        <text class="nlabel" x="445" y="200">gen_report</text>
+      </g>
+      <g data-node="save_report">
+        <rect class="node report" x="400" y="222" width="90" height="32" rx="8" />
+        <text class="nlabel" x="445" y="242" font-size="10">save_report</text>
+      </g>
+      <g data-node="save_memory">
+        <rect class="node" x="530" y="126" width="90" height="40" rx="8" />
+        <text class="nlabel" x="575" y="144">save_memory</text>
+        <text class="nsub" x="575" y="158">两条路径共用</text>
+      </g>
+      <g data-node="end">
+        <circle class="node" cx="660" cy="146" r="16" />
+        <text class="nlabel" x="660" y="150" font-size="10">END</text>
+      </g>
+    </svg>
+
+    <div class="kpis">
+      <div class="kpi"><span>session</span><b id="kpiSession">—</b></div>
+      <div class="kpi"><span>当前阶段 / 总轮数</span><b id="kpiStage">—</b></div>
+    </div>
+    <div class="chat" id="chat"></div>
+    <label>本轮学员输入</label>
+    <textarea id="message" placeholder="自我介绍 / 答题 / 反问 / 或点下方快捷句" disabled></textarea>
+    <div class="chips" id="quickChips"></div>
+    <div class="row">
+      <button class="primary" id="btnSend" type="button" disabled>发送（同步）</button>
+      <button class="ghost" id="btnStream" type="button" disabled>发送（SSE 流式）</button>
+      <button class="danger" id="btnEnd" type="button" disabled>结束面试</button>
+    </div>
+    <div class="toast" id="chatToast"></div>
+  </section>
+
+  <!-- 右：轮次日志 + 报告 -->
+  <section class="card">
+    <h2>3. 轮次轨迹</h2>
+    <div class="log" id="turnLog"><div>开始面试后，这里会记下每轮阶段与路径。</div></div>
+    <div class="report" id="reportBox">
+      <h2 style="margin-top:14px">4. 评估报告</h2>
+      <div class="kpi"><span>综合评分</span><b id="repScore">—</b></div>
+      <p id="repComment" style="font-size:13px;line-height:1.5"></p>
+      <div class="hint">优势</div>
+      <ul id="repStrengths"></ul>
+      <div class="hint">待提升</div>
+      <ul id="repImprove"></ul>
+      <div id="repDims"></div>
+      <div class="hint">复习建议 / 下一步</div>
+      <p id="repNext" style="font-size:13px"></p>
+      <button class="ghost" id="btnReport" type="button" style="margin-top:8px">重新拉取完整报告</button>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  const STAGES = [
+    { id: "warmup", label: "热身" },
+    { id: "tech_base", label: "技术基础" },
+    { id: "project", label: "项目深挖" },
+    { id: "closing", label: "反问收尾" },
+    { id: "finished", label: "结束报告" },
+  ];
+  const QUICK = {
+    warmup: [
+      "你好，我是李明，Python/PyTorch/LangChain，做过企业知识库 RAG 和 LoRA 微调。",
+    ],
+    tech_base: [
+      "Transformer 自注意力是 Q 乘 K 转置再除以根号 d_k，softmax 之后乘 V。",
+      "RAG 一般是切分、向量化、检索、重排，再把上下文交给 LLM 生成。",
+      "LoRA 在注意力投影上加低秩旁路，训练时冻住底模只训旁路。",
+    ],
+    project: [
+      "这个项目我负责检索链路，上线后 P95 从 2 秒降到 800 毫秒。",
+      "踩过坑是学习率偏大导致遗忘，后来把 lr 降到 1e-4。",
+    ],
+    closing: [
+      "想请教一下你们线上 RAG 的评测集是怎么建的？",
+      "明白了，我没有其它问题了，谢谢面试官。",
+    ],
+    finished: [],
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    token: "",
+    sessionId: "",
+    stage: "",
+    turns: 0,
+    finished: false,
+    busy: false,
+  };
+
+  function toast(id, msg, ok) {
+    const el = $(id);
+    el.textContent = msg || "";
+    el.className = "toast" + (ok ? " ok" : "");
+  }
+
+  function base() {
+    return $("baseUrl").value.replace(/\/$/, "");
+  }
+
+  async function api(path, { method = "GET", body, stream } = {}) {
+    const headers = { "Content-Type": "application/json" };
+    if (state.token) headers.Authorization = "Bearer " + state.token;
+    const resp = await fetch(base() + path, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (stream) return resp;
+    const text = await resp.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text }; }
+    if (!resp.ok) {
+      const detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data);
+      throw new Error(detail || ("HTTP " + resp.status));
+    }
+    return data;
+  }
+
+  function setConnected(ok, text) {
+    $("connDot").className = "status-dot" + (ok ? " on" : "");
+    $("connText").textContent = text;
+  }
+
+  function renderStages() {
+    $("stageBar").innerHTML = STAGES.map((s, i) => {
+      const cur = STAGES.findIndex((x) => x.id === state.stage);
+      let cls = "stage";
+      if (s.id === state.stage) cls += s.id === "finished" ? " fin" : " on";
+      else if (cur > i) cls += " done";
+      return `<div class="${cls}">${s.label}</div>`;
+    }).join("");
+  }
+
+  function lightGraph() {
+    const nodes = document.querySelectorAll("[data-node] .node");
+    nodes.forEach((n) => n.classList.remove("lit", "done"));
+    const edges = document.querySelectorAll(".edge");
+    edges.forEach((e) => e.classList.remove("lit"));
+
+    const mark = (name, extra) => {
+      const g = document.querySelector(`[data-node="${name}"] .node`);
+      if (g) g.classList.add(extra || "lit");
+    };
+    const edge = (id) => { const e = document.getElementById(id); if (e) e.classList.add("lit"); };
+
+    mark("start", "done");
+    mark("load_context", "done");
+    mark("check_stage", "lit");
+    edge("e1"); edge("e2");
+
+    if (state.finished || state.stage === "finished") {
+      mark("generate_report", "lit");
+      mark("save_report", "done");
+      mark("save_memory", "lit");
+      mark("end", "done");
+      edge("e3b"); edge("e4b"); edge("e5");
+    } else if (state.sessionId) {
+      mark("evaluate_answer", "lit");
+      mark("generate_response", "lit");
+      mark("save_memory", "done");
+      mark("end", "done");
+      edge("e3a"); edge("e4a"); edge("e5");
+    }
+  }
+
+  function addMsg(role, text) {
+    const div = document.createElement("div");
+    div.className = "msg " + role;
+    div.textContent = text;
+    $("chat").appendChild(div);
+    $("chat").scrollTop = $("chat").scrollHeight;
+    return div;
+  }
+
+  function addTurn(note) {
+    const div = document.createElement("div");
+    div.textContent = note;
+    $("turnLog").prepend(div);
+  }
+
+  function applySessionMeta(stage, turns, finished) {
+    state.stage = stage || state.stage;
+    state.turns = turns ?? state.turns;
+    state.finished = !!finished;
+    $("kpiStage").textContent = (state.stage || "—") + " / " + (state.turns || 0);
+    $("kpiSession").textContent = state.sessionId ? state.sessionId.slice(0, 8) + "…" : "—";
+    const talking = !!state.sessionId && !state.finished && !state.busy;
+    $("message").disabled = !talking;
+    $("btnSend").disabled = !talking;
+    $("btnStream").disabled = !talking;
+    $("btnEnd").disabled = !talking;
+    renderStages();
+    lightGraph();
+    renderQuick();
+  }
+
+  function renderQuick() {
+    const pool = QUICK[state.stage] || [];
+    $("quickChips").innerHTML = pool.map((t) =>
+      `<span class="chip" data-fill="${encodeURIComponent(t)}">${t.slice(0, 22)}${t.length > 22 ? "…" : ""}</span>`
+    ).join("");
+  }
+
+  function setBusy(v) {
+    state.busy = v;
+    applySessionMeta(state.stage, state.turns, state.finished);
+    $("btnStart").disabled = !state.token || v;
+    $("btnLogin").disabled = v;
+  }
+
+  function showReport(rep) {
+    if (!rep) return;
+    $("reportBox").classList.add("show");
+    $("repScore").textContent = (rep.overall_score ?? "—") + " / 100";
+    $("repComment").textContent = rep.overall_comment || (rep.report_summary ? "" : "");
+    const strengths = rep.strengths || (rep.report_summary && rep.report_summary.strengths) || [];
+    const imps = rep.improvements || (rep.report_summary && rep.report_summary.improvements) || [];
+    $("repStrengths").innerHTML = strengths.map((s) => `<li>${s}</li>`).join("");
+    $("repImprove").innerHTML = imps.map((s) => `<li>${s}</li>`).join("");
+    $("repDims").innerHTML = (rep.dimensions || []).map((d) =>
+      `<div class="dim"><b>${d.dimension || ""} · ${d.score ?? ""}</b><br/>${d.comment || ""}</div>`
+    ).join("");
+    const next = [rep.next_step_advice, (rep.recommended_topics || []).join("、")].filter(Boolean).join(" / ");
+    $("repNext").textContent = next;
+    if (rep.report_summary && rep.overall_score == null) {
+      $("repScore").textContent = (rep.report_summary.overall_score ?? "—") + " / 100";
+      $("repStrengths").innerHTML = (rep.report_summary.strengths || []).map((s) => `<li>${s}</li>`).join("");
+      $("repImprove").innerHTML = (rep.report_summary.improvements || []).map((s) => `<li>${s}</li>`).join("");
+    }
+  }
+
+  function fillResumes(items) {
+    const sel = $("resumeId");
+    sel.innerHTML = `<option value="">不关联简历</option>` + (items || []).map((it) => {
+      const id = it.review_id || it.id || "";
+      const when = (it.created_at || "").slice(0, 19).replace("T", " ");
+      return `<option value="${id}">${id.slice(0, 8)}… ${it.status || ""} ${when} 分=${it.weighted_score ?? "-"}</option>`;
+    }).join("");
+  }
+
+  $("btnHealth").onclick = async () => {
+    try {
+      const root = base().replace(/\/api\/v1$/, "");
+      const resp = await fetch(root + "/health");
+      const data = await resp.json();
+      setConnected(true, "后端 " + (data.status || "ok") + " / " + (data.env || ""));
+      toast("authToast", "健康检查通过", true);
+    } catch (e) {
+      setConnected(false, "后端不可达");
+      toast("authToast", "探活失败：" + e.message);
+    }
+  };
+
+  $("btnLogin").onclick = async () => {
+    try {
+      setBusy(true);
+      const data = await api("/auth/login", {
+        method: "POST",
+        body: { username: $("username").value.trim(), password: $("password").value },
+      });
+      state.token = data.access_token;
+      setConnected(true, "已登录 " + $("username").value.trim() + " · " + (data.role || ""));
+      toast("authToast", "登录成功", true);
+      $("btnStart").disabled = false;
+      $("btnHistory").disabled = false;
+      try {
+        const reviews = await api("/resume/reviews");
+        fillResumes(reviews.items || []);
+      } catch { /* 没有简历记录也可以开面 */ }
+    } catch (e) {
+      toast("authToast", e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  $("btnStart").onclick = async () => {
+    try {
+      setBusy(true);
+      $("chat").innerHTML = "";
+      $("turnLog").innerHTML = "";
+      $("reportBox").classList.remove("show");
+      const body = {
+        target_position: $("position").value.trim(),
+        resume_review_id: $("resumeId").value || null,
+      };
+      addMsg("sys", "正在创建会话并跑首轮 Graph（load_context 会调 LLM 出题）…");
+      const data = await api("/interview/sessions", { method: "POST", body });
+      state.sessionId = data.session_id;
+      applySessionMeta("warmup", 1, false);
+      addMsg("ai", data.message || "面试已开始");
+      addTurn("第 1 轮 · warmup · 路径 A 对话 · 开场白已生成");
+      toast("chatToast", "会话 " + data.session_id, true);
+    } catch (e) {
+      toast("chatToast", e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  $("btnHistory").onclick = async () => {
+    try {
+      const data = await api("/interview/sessions");
+      const lines = (data.items || []).slice(0, 8).map((it) =>
+        `${(it.created_at || "").slice(0, 19)}  ${it.status}  ${it.target_position}  分=${it.overall_score ?? "-"}`
+      );
+      addMsg("sys", "最近会话：\n" + (lines.join("\n") || "（空）"));
+    } catch (e) {
+      toast("chatToast", e.message);
+    }
+  };
+
+  async function sendChat(text, useStream) {
+    const message = (text || $("message").value).trim();
+    if (!message || !state.sessionId) return;
+    $("message").value = "";
+    addMsg("human", message);
+    setBusy(true);
+    toast("chatToast", useStream ? "流式生成中…" : "图正在跑本轮（评估 + 出题，可能要十几秒）…");
+    try {
+      if (useStream) {
+        await sendStream(message);
+      } else {
+        const data = await api("/interview/sessions/" + state.sessionId + "/chat", {
+          method: "POST",
+          body: { message },
+        });
+        addMsg("ai", data.reply || "");
+        finishTurn(data);
+      }
+    } catch (e) {
+      toast("chatToast", e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendStream(message) {
+    const resp = await api("/interview/sessions/" + state.sessionId + "/chat/stream", {
+      method: "POST",
+      body: { message },
+      stream: true,
+    });
+    if (!resp.ok) {
+      const t = await resp.text();
+      throw new Error(t || ("HTTP " + resp.status));
+    }
+    const bubble = addMsg("ai", "");
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    let donePayload = null;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const parts = buf.split("\n");
+      buf = parts.pop();
+      for (const line of parts) {
+        if (!line.startsWith("data:")) continue;
+        const raw = line.slice(5).trim();
+        if (!raw) continue;
+        let ev;
+        try { ev = JSON.parse(raw); } catch { continue; }
+        if (ev.type === "token") bubble.textContent += ev.content || "";
+        if (ev.type === "done") donePayload = ev;
+        if (ev.type === "error") throw new Error(ev.message || "流式异常");
+      }
+    }
+    if (donePayload) {
+      if (!bubble.textContent && donePayload.reply) bubble.textContent = donePayload.reply;
+      finishTurn(donePayload);
+    }
+  }
+
+  function finishTurn(data) {
+    applySessionMeta(data.current_stage, data.total_turns, data.is_finished);
+    const path = data.is_finished ? "路径 B 报告" : "路径 A 对话";
+    addTurn(`第 ${data.total_turns || "?"} 轮 · ${data.current_stage} · ${path}`);
+    toast("chatToast", data.is_finished ? "面试已结束，正在展示报告" : "本轮完成", true);
+    if (data.is_finished) {
+      if (data.report_summary) showReport({ report_summary: data.report_summary, overall_score: data.report_summary.overall_score });
+      loadFullReport();
+    }
+  }
+
+  async function loadFullReport() {
+    if (!state.sessionId) return;
+    try {
+      const rep = await api("/interview/sessions/" + state.sessionId + "/report");
+      showReport(rep);
+    } catch (e) {
+      toast("chatToast", "报告：" + e.message);
+    }
+  }
+
+  $("btnSend").onclick = () => sendChat(null, false);
+  $("btnStream").onclick = () => sendChat(null, true);
+  $("btnEnd").onclick = () => sendChat("结束面试", false);
+  $("btnReport").onclick = loadFullReport;
+  $("message").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendChat(null, false);
+    }
+  });
+  $("quickChips").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    $("message").value = decodeURIComponent(chip.dataset.fill || "");
+    $("message").focus();
+  });
+
+  renderStages();
+  lightGraph();
+})();
+</script>
+</body>
+</html>

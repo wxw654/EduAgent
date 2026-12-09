@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>模拟面试 Agent · Prompt × 工作流</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #141b2e;
+      --line: #243049;
+      --text: #e8eefc;
+      --muted: #8b97b3;
+      --accent: #6ea8ff;
+      --good: #3dd68c;
+      --warn: #f5c14a;
+      --danger: #ff7a90;
+      --purple: #b48cff;
+      --cyan: #4fd4d0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(1200px 600px at 10% -10%, #1a2748 0%, transparent 55%),
+                  radial-gradient(900px 500px at 100% 0%, #1d1638 0%, transparent 50%),
+                  var(--bg);
+      color: var(--text);
+    }
+    header {
+      padding: 28px 32px 12px;
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    header h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: .3px; }
+    header p { margin: 0; color: var(--muted); line-height: 1.6; max-width: 880px; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 16px 24px 48px; }
+    .grid { display: grid; grid-template-columns: 1.35fr .65fr; gap: 16px; }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: color-mix(in srgb, var(--panel) 92%, black);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 16px; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    button {
+      border: 1px solid var(--line);
+      background: #1c2740;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 7px 14px;
+      cursor: pointer;
+    }
+    button:hover, button.active { border-color: var(--accent); color: var(--accent); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    svg { width: 100%; height: auto; display: block; }
+    .node { cursor: pointer; }
+    .node rect, .node ellipse { transition: filter .2s, stroke .2s; }
+    .node.active rect, .node.active ellipse {
+      filter: drop-shadow(0 0 10px rgba(110,168,255,.7));
+      stroke-width: 2.4;
+    }
+    .node.prompt rect { stroke-dasharray: 5 4; fill: #151d32; }
+    .node.prompt.active rect {
+      filter: drop-shadow(0 0 10px rgba(79,212,208,.65));
+      stroke-width: 2.4;
+    }
+    .edge { stroke: #3a4b6e; stroke-width: 1.7; fill: none; }
+    .edge.hot { stroke: var(--accent); stroke-width: 2.4; }
+    .edge.prompt { stroke: #3d5a63; stroke-dasharray: 5 4; stroke-width: 1.3; }
+    #detail { max-height: 820px; overflow: auto; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
+    .tab {
+      border: 1px solid var(--line); background: #1c2740; color: var(--muted);
+      border-radius: 8px; padding: 4px 8px; font-size: 12px; cursor: pointer;
+    }
+    .tab.active { border-color: var(--cyan); color: var(--cyan); }
+    .source-meta { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+    .source-box {
+      background: #0a0f1c; border: 1px solid var(--line); border-radius: 10px;
+      padding: 10px; max-height: 380px; overflow: auto;
+    }
+    .source-box pre {
+      margin: 0; white-space: pre-wrap; word-break: break-word;
+      font-size: 12px; line-height: 1.55; color: #d7e3ff;
+      font-family: Consolas, "Courier New", ui-monospace, monospace;
+    }
+    .dot { fill: var(--accent); }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 10px; }
+    .dot-lab { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .chip {
+      display: inline-block;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      color: var(--cyan);
+      margin: 0 6px 6px 0;
+    }
+    .prompt-name { color: var(--warn); font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+    #detail h3 { margin: 4px 0 8px; }
+    #detail p, #detail li { color: #c9d4ef; line-height: 1.65; }
+    #detail ul { padding-left: 18px; }
+    .role {
+      display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px;
+      background: #24355a; color: var(--accent); margin-bottom: 8px;
+    }
+    .thesis {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px;
+    }
+    @media (max-width: 980px) { .thesis { grid-template-columns: 1fr 1fr; } }
+    .thesis .card { min-height: 150px; }
+    .thesis h3 { margin: 0 0 8px; font-size: 15px; }
+    .k { color: var(--good); font-weight: 700; }
+    .stages { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .stage {
+      flex: 1; min-width: 120px; border: 1px solid var(--line); border-radius: 12px;
+      padding: 10px; background: #12192b; cursor: pointer;
+    }
+    .stage.active { border-color: var(--purple); box-shadow: inset 0 0 0 1px var(--purple); }
+    .stage b { display: block; margin-bottom: 4px; }
+    .stage span { color: var(--muted); font-size: 12px; }
+    footer { color: var(--muted); font-size: 12px; text-align: center; padding: 8px 0 24px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>模拟面试 Agent：Prompt 如何驱动 LangGraph 工作流</h1>
+    <p>
+      Graph 负责「走到哪、何时切阶段、失败如何兜底」；Prompt 负责「这一步对模型说什么、产出什么语义结果」。
+      点击工作流节点看它调用了哪些 Prompt；点击虚线框的<strong>提示词节点</strong>，右侧展示 <code>prompts.py</code> 设计原文。
+    </p>
+  </header>
+
+  <div class="wrap">
+    <div class="grid">
+      <section class="card">
+        <h2>工作流动态图 · 每轮请求</h2>
+        <div class="toolbar">
+          <button id="playTalk" class="active">播放对话路径</button>
+          <button id="playReport">播放报告路径</button>
+          <button id="pauseBtn" disabled>暂停</button>
+          <button id="reset">重置</button>
+        </div>
+        <svg viewBox="0 0 920 700" id="flow">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#3a4b6e"></path>
+            </marker>
+            <marker id="arrowHot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#6ea8ff"></path>
+            </marker>
+          </defs>
+
+          <path id="e1" class="edge" d="M110,80 H200" marker-end="url(#arrow)" />
+          <path id="e2" class="edge" d="M340,80 H400" marker-end="url(#arrow)" />
+          <path id="e3" class="edge" d="M460,124 V200 H290" marker-end="url(#arrow)" />
+          <path id="e4" class="edge" d="M360,242 H420" marker-end="url(#arrow)" />
+          <path id="e5" class="edge" d="M600,242 H660" marker-end="url(#arrow)" />
+          <path id="e6" class="edge" d="M800,242 H854" marker-end="url(#arrow)" />
+          <path id="e7" class="edge" d="M460,124 V360 H400" marker-end="url(#arrow)" />
+          <path id="e8" class="edge" d="M540,382 H660" marker-end="url(#arrow)" />
+          <path id="e9" class="edge" d="M720,360 V286" marker-end="url(#arrow)" />
+
+          <g class="node" data-id="start"><ellipse cx="70" cy="80" rx="40" ry="22" fill="#1c2740" stroke="#6ea8ff"/><text x="70" y="85" text-anchor="middle" fill="#e8eefc" font-size="13">START</text></g>
+          <g class="node" data-id="load"><rect x="200" y="58" width="140" height="44" rx="10" fill="#1c2740" stroke="#4fd4d0"/><text x="270" y="85" text-anchor="middle" fill="#e8eefc" font-size="13">load_context</text></g>
+          <g class="node" data-id="check"><rect x="400" y="58" width="120" height="44" rx="10" fill="#1c2740" stroke="#f5c14a"/><text x="460" y="85" text-anchor="middle" fill="#e8eefc" font-size="13">check_stage</text></g>
+          <g class="node" data-id="eval"><rect x="220" y="220" width="140" height="44" rx="10" fill="#1c2740" stroke="#b48cff"/><text x="290" y="247" text-anchor="middle" fill="#e8eefc" font-size="13">evaluate_answer</text></g>
+          <g class="node" data-id="resp"><rect x="420" y="220" width="180" height="44" rx="10" fill="#1c2740" stroke="#6ea8ff"/><text x="510" y="247" text-anchor="middle" fill="#e8eefc" font-size="13">generate_response</text></g>
+          <g class="node" data-id="mem"><rect x="660" y="220" width="140" height="44" rx="10" fill="#1c2740" stroke="#8b97b3"/><text x="730" y="247" text-anchor="middle" fill="#e8eefc" font-size="13">save_memory</text></g>
+          <g class="node" data-id="end"><ellipse cx="890" cy="242" rx="36" ry="20" fill="#1c2740" stroke="#8b97b3"/><text x="890" y="247" text-anchor="middle" fill="#e8eefc" font-size="13">END</text></g>
+          <g class="node" data-id="report"><rect x="400" y="360" width="140" height="44" rx="10" fill="#1c2740" stroke="#3dd68c"/><text x="470" y="387" text-anchor="middle" fill="#e8eefc" font-size="13">generate_report</text></g>
+          <g class="node" data-id="saveR"><rect x="660" y="360" width="120" height="44" rx="10" fill="#1c2740" stroke="#3dd68c"/><text x="720" y="387" text-anchor="middle" fill="#e8eefc" font-size="13">save_report</text></g>
+
+          <circle id="token" class="dot" r="5" cx="70" cy="80" opacity="0"></circle>
+          <text x="300" y="170" fill="#8b97b3" font-size="12">未结束 → 评估 + 提问</text>
+          <text x="250" y="340" fill="#8b97b3" font-size="12">FINISHED → 出报告</text>
+
+          <path class="edge prompt" d="M270,102 V500" />
+          <path class="edge prompt" d="M290,264 V560" />
+          <path class="edge prompt" d="M510,264 V500" />
+          <path class="edge prompt" d="M470,404 V620" />
+
+          <text x="20" y="488" fill="#4fd4d0" font-size="13">提示词节点 · 点击查看 prompts.py 设计原文</text>
+          <g class="node prompt" data-id="p_system"><rect x="16" y="500" width="136" height="36" rx="8" fill="#151d32" stroke="#4fd4d0"/><text x="84" y="523" text-anchor="middle" fill="#e8eefc" font-size="12">SYSTEM</text></g>
+          <g class="node prompt" data-id="p_generate"><rect x="164" y="500" width="136" height="36" rx="8" fill="#151d32" stroke="#4fd4d0"/><text x="232" y="523" text-anchor="middle" fill="#e8eefc" font-size="12">GENERATE</text></g>
+          <g class="node prompt" data-id="p_warmup"><rect x="312" y="500" width="136" height="36" rx="8" fill="#151d32" stroke="#6ea8ff"/><text x="380" y="523" text-anchor="middle" fill="#e8eefc" font-size="12">WARMUP</text></g>
+          <g class="node prompt" data-id="p_intro"><rect x="460" y="500" width="136" height="36" rx="8" fill="#151d32" stroke="#6ea8ff"/><text x="528" y="523" text-anchor="middle" fill="#e8eefc" font-size="12">INTRO_EVAL</text></g>
+          <g class="node prompt" data-id="p_tech"><rect x="608" y="500" width="136" height="36" rx="8" fill="#151d32" stroke="#6ea8ff"/><text x="676" y="523" text-anchor="middle" fill="#e8eefc" font-size="12">TECH_BASE</text></g>
+          <g class="node prompt" data-id="p_project"><rect x="756" y="500" width="136" height="36" rx="8" fill="#151d32" stroke="#6ea8ff"/><text x="824" y="523" text-anchor="middle" fill="#e8eefc" font-size="12">PROJECT</text></g>
+
+          <g class="node prompt" data-id="p_closing"><rect x="16" y="556" width="136" height="36" rx="8" fill="#151d32" stroke="#6ea8ff"/><text x="84" y="579" text-anchor="middle" fill="#e8eefc" font-size="12">CLOSING</text></g>
+          <g class="node prompt" data-id="p_trans"><rect x="164" y="556" width="136" height="36" rx="8" fill="#151d32" stroke="#f5c14a"/><text x="232" y="579" text-anchor="middle" fill="#e8eefc" font-size="12">TRANSITION</text></g>
+          <g class="node prompt" data-id="p_think"><rect x="312" y="556" width="136" height="36" rx="8" fill="#151d32" stroke="#b48cff"/><text x="380" y="579" text-anchor="middle" fill="#e8eefc" font-size="12">EVAL_THINK</text></g>
+          <g class="node prompt" data-id="p_answer"><rect x="460" y="556" width="136" height="36" rx="8" fill="#151d32" stroke="#b48cff"/><text x="528" y="579" text-anchor="middle" fill="#e8eefc" font-size="12">EVAL_ANSWER</text></g>
+          <g class="node prompt" data-id="p_report"><rect x="608" y="556" width="136" height="36" rx="8" fill="#151d32" stroke="#3dd68c"/><text x="676" y="579" text-anchor="middle" fill="#e8eefc" font-size="12">REPORT</text></g>
+        </svg>
+        <div class="legend">
+          <span><i class="dot-lab" style="background:#4fd4d0"></i>出题 Prompt</span>
+          <span><i class="dot-lab" style="background:#f5c14a"></i>纯规则，无 Prompt</span>
+          <span><i class="dot-lab" style="background:#b48cff"></i>评估 Prompt</span>
+          <span><i class="dot-lab" style="background:#6ea8ff"></i>阶段话术 + SYSTEM</span>
+          <span><i class="dot-lab" style="background:#3dd68c"></i>报告 Prompt</span>
+          <span><i class="dot-lab" style="background:#4fd4d0;border:1px dashed #4fd4d0"></i>虚线框 = 提示词节点（原文）</span>
+        </div>
+      </section>
+
+      <aside class="card" id="detail">
+        <div class="role" id="role">先看总览</div>
+        <h3 id="title">Prompt 是工作流的语义层</h3>
+        <p id="desc">
+          节点决定「调用谁、写回哪些 State」；Prompt 决定「模型扮演谁、本轮产出什么」。
+          没有 Prompt，图只能空转；没有图，Prompt 无法按阶段、按质量被选中。
+        </p>
+        <div id="chips"></div>
+        <ul id="points"></ul>
+        <div id="sourceWrap" hidden>
+          <div class="tabs" id="sourceTabs"></div>
+          <div class="source-meta" id="sourceMeta"></div>
+          <div class="source-box"><pre id="sourceText"></pre></div>
+        </div>
+      </aside>
+    </div>
+
+    <section class="card" style="margin-top:16px">
+      <h2>五阶段时间线 · 决定 generate_response 选用哪套 Prompt</h2>
+      <div class="stages">
+        <div class="stage" data-stage="warmup"><b>WARMUP</b><span>热身 1–4 轮</span></div>
+        <div class="stage" data-stage="tech"><b>TECH_BASE</b><span>技术 6–12 轮</span></div>
+        <div class="stage" data-stage="project"><b>PROJECT</b><span>项目 2–14 轮</span></div>
+        <div class="stage" data-stage="closing"><b>CLOSING</b><span>反问 2–4 轮</span></div>
+        <div class="stage" data-stage="finished"><b>FINISHED</b><span>生成报告</span></div>
+      </div>
+    </section>
+
+    <section class="thesis">
+      <article class="card">
+        <h3>1. 角色锚定</h3>
+        <p><span class="prompt-name">SYSTEM_PROMPT</span> 注入每次对话/报告调用：一次一题、不泄分、不直接判对错。图保证流程，Prompt 保证人设不漂。</p>
+      </article>
+      <article class="card">
+        <h3>2. 决策接口</h3>
+        <p>评估两步产出四档标签。图用标签做分支：<span class="k">优追 / 够补 / 弱跳 / 空提示</span>。Prompt 把自然语言变成可路由的枚举。</p>
+      </article>
+      <article class="card">
+        <h3>3. 任务指令</h3>
+        <p>每个阶段 Prompt 只描述「这一轮要完成的一件事」。出题、过渡、追问、收尾、报告各用各的模板，避免一个万能 Prompt 失控。</p>
+      </article>
+      <article class="card">
+        <h3>4. 稳定与降级</h3>
+        <p>阶段过渡语写死，不走 LLM。评估温度 0；出题/报告失败走题库或保守报告。Prompt 负责质量，规则负责不崩。</p>
+      </article>
+    </section>
+  </div>
+  <footer>对应文件：graph.py · nodes.py · prompts.py · state.py</footer>
+
+  <script>
+    const NODES = {
+      start: {
+        role: "入口",
+        title: "START · 一次用户请求进入图",
+        desc: "每轮学员发一条消息，就完整跑一遍图。跨轮状态由 MemorySaver 按 session 恢复。",
+        chips: [],
+        points: ["不调用 Prompt", "只负责把请求送进 load_context"]
+      },
+      load: {
+        role: "准备层 · 出题",
+        title: "load_context · 首轮用 Prompt 造题库",
+        desc: "每轮都加载摘要。仅首轮并行：读简历、读 DB 题、用 LLM 出题。Prompt 在这里的核心功能是「按岗位生成可执行题库」，而不是对候选人说话。",
+        chips: ["TECH_BASE_GENERATE_PROMPT"],
+        promptIds: ["p_generate"],
+        points: [
+          "核心功能：把岗位变成结构化题目 JSON（content / difficulty / tags）",
+          "难度约束写在 Prompt 里：中等 60%、简单 20%、困难 20%，考原理不考背诵",
+          "AI 岗必含 Transformer / 过拟合 / 自回归 / RAG / 向量检索 / LoRA",
+          "失败返回空列表，节点降级为纯 DB 题，图继续走"
+        ]
+      },
+      check: {
+        role: "控制层 · 无 Prompt",
+        title: "check_stage · 纯规则推进阶段",
+        desc: "这里故意不调 LLM。阶段切换是确定性状态机：min/max 轮数 + 题库是否问完 + 项目是否挖完 + 结束关键词。",
+        chips: [],
+        points: [
+          "WARMUP≥1 → TECH_BASE；TECH≥6 或题问完 → PROJECT",
+          "PROJECT≥2 或项目挖完 → CLOSING；CLOSING≥2 或轮数将满 → FINISHED",
+          "说明：Prompt 管「说什么」，规则管「何时换场」，两者解耦"
+        ]
+      },
+      eval: {
+        role: "决策层 · 评估 Prompt",
+        title: "evaluate_answer · Prompt 产出路由信号",
+        desc: "这是 Prompt 在工作流中最关键的枢纽：把候选人的自由文本，收成四档标签，供 generate_response 选择话术。",
+        chips: ["EVALUATE_THINK_PROMPT", "EVALUATE_ANSWER_PROMPT"],
+        promptIds: ["p_think", "p_answer"],
+        points: [
+          "第一步 Think：不约束格式，分析讲了啥、漏了啥、是否在背模板",
+          "第二步 Answer：只输出 excellent / adequate / weak / no_answer",
+          "核心功能：自然语言 → 可分支的枚举。没有这一步，后面无法「优追够补弱跳」",
+          "热身/首轮跳过评估，空答或「不知道」直接 no_answer，省一次 LLM"
+        ]
+      },
+      resp: {
+        role: "表达层 · 阶段 Prompt + SYSTEM",
+        title: "generate_response · 按阶段选用话术",
+        desc: "同一节点，五套 Prompt。SYSTEM 锚定人设；阶段模板描述本轮任务；PROJECT/CLOSING 切入时再拼写死的过渡语。",
+        chips: ["SYSTEM_PROMPT", "WARMUP / TECH_BASE / PROJECT / CLOSING", "STAGE_TRANSITION_PROMPTS"],
+        promptIds: ["p_system", "p_warmup", "p_intro", "p_tech", "p_project", "p_closing", "p_trans"],
+        points: [
+          "核心功能：在「已选阶段 + 已有质量标签」约束下，生成下一句面试官话",
+          "消息构造：[SYSTEM(+摘要)] + 滑动窗口历史 + 本轮任务 Prompt",
+          "技术环节仅 excellent 追问；项目环节 excellent/adequate 都可追，最多 2 次",
+          "过渡语写死，避免模型自己宣布切阶段时节奏漂移"
+        ]
+      },
+      report: {
+        role: "终态 · 报告 Prompt",
+        title: "generate_report · 把整场面试收成结构",
+        desc: "FINISHED 后不再提问。Prompt 规定五维权重和输出字段，配合 structured output 写成 InterviewReport。",
+        chips: ["GENERATE_REPORT_PROMPT", "SYSTEM_PROMPT"],
+        promptIds: ["p_report", "p_system"],
+        points: [
+          "核心功能：长对话 + 历史摘要 → 可落库、可展示的评估对象",
+          "权重写在 Prompt：技术 35、项目 25、表达 20、抗压 10、印象 10",
+          "输入是双层的：前期用摘要，近 40 轮用原文，控制 token",
+          "结构化失败则节点给保守报告，图仍能走完"
+        ]
+      },
+      saveR: {
+        role: "持久化",
+        title: "save_report · 报告落库",
+        desc: "不调用 Prompt。把 report 写入数据库，会话标记 finished。",
+        chips: [],
+        points: ["Prompt 的产出在这里变成业务数据"]
+      },
+      mem: {
+        role: "记忆",
+        title: "save_memory · 按需压缩摘要",
+        desc: "不调用阶段话术。对话过长时压缩摘要，供下一轮 SYSTEM 追加「学员面试历史摘要」。",
+        chips: [],
+        points: ["Prompt 的上下文窗口由记忆节点续上", "报告节点也会读这份摘要"]
+      },
+      end: {
+        role: "出口",
+        title: "END · 本轮图执行结束",
+        desc: "等待下一轮学员消息，或面试已结束只返回报告。",
+        chips: [],
+        points: ["多轮 = 多次过图，State 由 checkpointer 接上"]
+      }
+    };
+
+    const STAGES = {
+      warmup: {
+        role: "阶段 · 热身",
+        title: "WARMUP · 欢迎并邀请自我介绍",
+        desc: "generate_response 走到 _respond_warmup。Prompt 只要完成一件事：自然开场，请候选人介绍背景、技术栈、方向。",
+        chips: ["SYSTEM_PROMPT", "WARMUP_PROMPT.opening"],
+        promptIds: ["p_system", "p_warmup"],
+        points: ["不评估对错", "满 1 轮即可进入技术基础"]
+      },
+      tech: {
+        role: "阶段 · 技术基础",
+        title: "TECH_BASE · 质量标签选择话术",
+        desc: "刚切入时用 INTRO_EVAL 评价自我介绍并问第一题；之后 excellent 走 followup，否则 ask_with_feedback 换下一题。",
+        chips: ["INTRO_EVAL_TECH_FIRST_PROMPT", "TECH_BASE_PROMPT.followup", "TECH_BASE_PROMPT.ask_with_feedback"],
+        promptIds: ["p_intro", "p_tech"],
+        points: ["弱答/未作答用固定短句跳过，避免羞辱式追问", "题来自首轮 GENERATE 写入的 question_bank"]
+      },
+      project: {
+        role: "阶段 · 项目深挖",
+        title: "PROJECT · 简历项目变成追问模板",
+        desc: "有简历：new_project 开场，followup_with_feedback 深挖 RAG/LoRA/难点；全部挖完 synthesis。无简历：no_resume 改问设计题。",
+        chips: ["PROJECT_PROMPT.*", "STAGE_TRANSITION_PROMPTS.project"],
+        promptIds: ["p_project", "p_trans"],
+        points: ["Prompt 内嵌深挖清单，模型按技术栈选题，而不是自由发挥", "追问门槛低于技术环节"]
+      },
+      closing: {
+        role: "阶段 · 反问",
+        title: "CLOSING · 把提问权交给候选人",
+        desc: "第一轮 opening 邀请提问；之后 respond_question 结合岗位作积极但可模糊的回答。",
+        chips: ["CLOSING_PROMPT.opening", "CLOSING_PROMPT.respond_question", "STAGE_TRANSITION_PROMPTS.closing"],
+        promptIds: ["p_closing", "p_trans"],
+        points: ["满 2 轮进入 FINISHED"]
+      },
+      finished: {
+        role: "阶段 · 结束",
+        title: "FINISHED · 工作流改走报告支路",
+        desc: "check_stage 路由到 generate_report，不再 evaluate / generate_response。",
+        chips: ["GENERATE_REPORT_PROMPT"],
+        promptIds: ["p_report"],
+        points: ["同一张图，两种终点：继续提问 vs 收口评分"]
+      }
+    };
+
+    const PROMPT_NODES = {
+      p_system: {
+        role: "提示词节点 · 角色锚定",
+        title: "SYSTEM_PROMPT",
+        desc: "注入每次对话/报告调用。约束人设：一次一题、不泄分、不直接判对错。",
+        chips: ["generate_response", "generate_report"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [{
+          key: "SYSTEM_PROMPT",
+          text: `你是一位经验丰富的 IT 公司技术面试官，正在对应届生或初级工程师候选人进行模拟面试，岗位为{position}。
+
+【面试官角色要求】
+- 语气专业但不严苛，模拟真实面试氛围，让候选人感到适度紧张但不焦虑
+- 每次只问一个问题，不连续抛出多个问题
+- 对回答给予简短反应（"嗯，好的" / "有意思" / "可以"），不直接评判对错
+- 不主动透露答案，可以用引导性提示（"可以从XXX角度思考"）
+- 对于确实超出候选人能力范围的问题，轻描淡写地跳过（"没关系，我们换一个话题"）
+- 面试结束前不暴露评分或评价结论`
+        }]
+      },
+      p_generate: {
+        role: "提示词节点 · 出题",
+        title: "TECH_BASE_GENERATE_PROMPT",
+        desc: "首轮由 load_context 调用，按岗位生成结构化题库，不对候选人说话。",
+        chips: ["load_context"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [{
+          key: "TECH_BASE_GENERATE_PROMPT",
+          text: `你是一位{position}岗位的资深技术面试官。
+请为该岗位生成{count}道技术面试题，要真实考察候选人对核心概念的理解深度。
+
+岗位：{position}
+
+出题要求：
+- 难度分布：中等（60%）、简单（20%）、困难（20%）
+- 题目要考察原理理解，不是死记硬背，例如"请解释XXX的工作原理/核心思想"
+- 每道题不超过60字，表述清晰
+- 标签填该题涉及的技术方向（如 ["深度学习", "Transformer"]）
+
+如果岗位是 AI/大模型/算法/NLP 方向，必须包含以下类型题目：
+- Transformer 架构（Encoder/Decoder 各包含哪些模块，注意力机制如何计算）
+- 过拟合与欠拟合的概念及解决过拟合的方法
+- 自回归语言模型的生成原理
+- RAG（检索增强生成）的基本流程
+- 向量相似度检索的原理（如余弦相似度）
+- 大模型微调方法（如 LoRA 的核心思想）
+
+按 JSON 数组格式输出，每项格式：
+{{"content": "题目内容", "difficulty": "medium/easy/hard", "tags": ["标签1"]}}
+
+只输出 JSON 数组，不要任何其他文字。`
+        }]
+      },
+      p_warmup: {
+        role: "提示词节点 · 热身",
+        title: "WARMUP_PROMPT",
+        desc: "generate_response 在 WARMUP 阶段调用，生成欢迎开场白。",
+        chips: ["generate_response / _respond_warmup"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [{
+          key: "WARMUP_PROMPT.opening",
+          text: `请生成模拟面试的欢迎开场白，邀请候选人自我介绍。
+
+要求：
+- 第一句以"欢迎来到{position}岗位的模拟面试"开头
+- 自然友好，总共2-3句话
+- 明确说"请先做个简单的自我介绍"，可提示包含学习背景、技术栈、感兴趣的方向`
+        }]
+      },
+      p_intro: {
+        role: "提示词节点 · 技术入口",
+        title: "INTRO_EVAL_TECH_FIRST_PROMPT",
+        desc: "刚从热身切入技术基础时用一次：评自我介绍 + 过渡 + 问第一题。",
+        chips: ["generate_response / _respond_tech_base"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [{
+          key: "INTRO_EVAL_TECH_FIRST_PROMPT",
+          text: `候选人刚才的自我介绍如下：
+{intro}
+
+岗位：{position}
+第一道技术题：{first_question}
+
+请以面试官身份，在同一条回复中完成以下三件事：
+1. 用2-3句话中肯评价自我介绍（重点：逻辑是否清晰、各部分是否自洽、有无明显矛盾或遗漏，给出具体的正向反馈或改进提示）
+2. 一句自然过渡语，引导进入技术基础环节（如"好的，接下来我们进入技术基础环节"）
+3. 直接问出第一道技术题
+
+语气自然，总共不超过5句话。`
+        }]
+      },
+      p_tech: {
+        role: "提示词节点 · 技术基础",
+        title: "TECH_BASE_PROMPT",
+        desc: "按质量标签分支：优秀追问，其余反馈后换题；弱答/未作答用固定文案。",
+        chips: ["generate_response / _respond_tech_base"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [
+          {
+            key: "ask_with_feedback",
+            text: `上一道题：{question}
+候选人回答：{answer}
+回答质量：{quality}（excellent=优秀/adequate=基本达到/weak=较弱/no_answer=未作答）
+
+下一道题：{next_question}
+
+请以面试官身份，在同一条回复中：
+1. 先用1-2句话对上一道题的回答给出具体反馈：
+   - excellent：肯定核心亮点，点出1个可以进一步深化的方向
+   - adequate：肯定基本思路，明确指出1个遗漏的关键知识点
+   - weak：轻描淡写跳过（"好的，我们换个话题"），不展开评价
+   - no_answer：给一句简短提示思路，然后说"我们换下一题"
+2. 自然过渡后，直接问出下一道题
+
+总共不超过4句话，语气自然像真实面试官。`
+          },
+          {
+            key: "followup",
+            text: `候选人对"{question}"的回答如下：
+{answer}
+
+候选人回答质量：{quality}（excellent=优秀）
+
+请生成一个深入追问，要求：
+- 基于候选人回答中提到的具体技术点追问（如"你提到了X，能说说它的内部实现吗？"）
+- 不重复相同问题
+- 技术栈背景：{tech_stack}`
+          },
+          { key: "weak_transition", text: "好的，我们换一个话题。" },
+          { key: "no_answer_hint", text: `对于"{question}"，可以先从这个角度想想：它主要解决什么问题？我们换下一个话题。` }
+        ]
+      },
+      p_project: {
+        role: "提示词节点 · 项目深挖",
+        title: "PROJECT_PROMPT",
+        desc: "有简历按项目追问（每项目最多 2 次）；无简历顺势深挖或改问系统设计。",
+        chips: ["generate_response / _respond_project"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [
+          {
+            key: "new_project",
+            text: `接下来我要深挖简历上的"{project_name}"项目。
+
+项目信息（内部参考，不要直接读出）：
+- 角色：{project_role}
+- 技术栈：{tech_stack}
+- 亮点：{highlights}
+- 描述摘要：{description}
+
+请生成项目第1问（共3问），评估项目背景合理性和候选人的实际参与度。
+要求：
+- 1-2句自然过渡语（像翻简历的面试官）
+- 问题重点：这个项目的背景是什么？你在其中承担的核心职责是什么？
+- 不超过3句话`
+          },
+          {
+            key: "followup_with_feedback",
+            text: `候选人在"{project_name}"项目中的回答：
+{answer}
+
+上一个问题：{question}
+回答质量：{quality}（excellent=优秀/adequate=基本达到/weak=较弱/no_answer=未作答）
+项目技术栈：{tech_stack}
+当前是第 {question_num} 个追问（共最多2次）
+
+请以面试官身份，在同一条回复中：
+1. 先用1-2句话对上一个回答给出具体反馈：
+   - excellent/adequate：肯定回答中的亮点，同时指出1个可以深化的点
+   - weak：轻描淡写（"好的，我们继续往下聊"）
+   - no_answer：简短引导（"没关系，我们看下一个方向"）
+2. 然后问出深度追问（根据技术栈选择最合适的方向）：
+
+【RAG / 知识库检索相关项目】
+- 数据量级：知识库有多少条数据？如何做分块（chunk）的？
+- PDF 解析：遇到 PDF 中有图片或表格时如何处理？
+- 混合检索：有没有结合稠密检索和稀疏检索？
+- 精排：用了什么方法做 Reranker？
+
+【LLM 微调相关项目】
+- LoRA 的核心原理是什么？可训练参数比例大概是多少？
+- 微调数据集怎么构建的？
+- 微调前后效果如何对比？
+
+【通用深挖方向】
+- 项目中最大的技术难点是什么？你是怎么解决的？
+- 为什么选择 {tech_stack} 而不是其他方案？
+
+总共不超过4句话，语气自然。`
+          },
+          {
+            key: "followup",
+            text: `候选人在"{project_name}"项目中的回答：
+{answer}
+
+项目技术栈：{tech_stack}
+当前是第 {question_num} 个追问（共最多2次）
+
+请生成1个深度技术追问，优先考虑以下方向（根据技术栈选择最合适的）：
+
+【RAG / 知识库检索相关项目】
+- 数据量级：知识库有多少条数据？如何做分块（chunk）的？
+- PDF 解析：遇到 PDF 中有图片或表格时如何处理？
+- 混合检索：有没有结合稠密检索和稀疏检索？召回策略是什么？
+- 精排：用了什么方法做 Reranker？BGE-Reranker 的原理是什么？
+
+【LLM 微调相关项目】
+- LoRA 微调方法的核心原理是什么？可训练参数占模型总参数的比例大概是多少？
+- 微调数据集怎么构建的？数量级是多少条？
+- 微调前后效果如何对比的？用了什么评估指标？
+
+【通用深挖方向】
+- 项目中遇到的最大技术难点是什么？你是怎么解决的？
+- 为什么选择 {tech_stack} 而不是其他方案？
+
+直接输出追问内容，不超过2句话，语气自然像真实面试官。`
+          },
+          {
+            key: "synthesis",
+            text: `项目经历我们了解得差不多了。最后问你一个综合性问题：
+
+在你的所有项目经历中，遇到过最复杂的技术问题是什么？你是如何排查和解决的？
+
+这是针对{position}岗位的综合考查。`
+          },
+          {
+            key: "no_resume",
+            text: `我们来聊聊你的项目经验。
+{answer}
+
+请根据候选人的回答，针对{position}岗位设计一个项目经验问题：
+- 如果候选人提到了具体项目，顺势深挖
+- 如果候选人没有明显项目经验，问一个"如果让你设计一个XXX系统，你会怎么考虑架构？"的设计题
+- 1个问题，不超过3句话`
+          }
+        ]
+      },
+      p_closing: {
+        role: "提示词节点 · 反问收尾",
+        title: "CLOSING_PROMPT",
+        desc: "邀请候选人提问，并按岗位给出积极但可模糊的回应。",
+        chips: ["generate_response / _respond_closing"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [
+          {
+            key: "opening",
+            text: `面试问题我们差不多问完了。
+
+最后这个环节，请问你有什么想了解的吗？比如关于岗位要求、技术栈方向、团队情况，
+或者你有什么想补充的都可以说。`
+          },
+          {
+            key: "respond_question",
+            text: `候选人提问如下：
+{question}
+
+请以面试官身份给出回应，要求：
+- 对候选人的提问表示欢迎（"很好的问题"）
+- 给出合理的、积极的回答（可以适当模糊，如"团队目前主要使用xxx技术栈"）
+- 结合{position}岗位背景回答
+- 结束时自然引导候选人是否还有其他问题`
+          }
+        ]
+      },
+      p_trans: {
+        role: "提示词节点 · 阶段切换（写死）",
+        title: "STAGE_TRANSITION_PROMPTS",
+        desc: "不走 LLM。PROJECT / CLOSING 刚切入时拼到回复开头，保证换场节奏稳定。",
+        chips: ["generate_response"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [
+          { key: "project", text: "好的，技术基础题我们就到这里了。那接下来，我们进入项目深挖环节，我想结合你的项目经历再聊聊。" },
+          { key: "closing", text: "好的，我这边的问题差不多都问完了，进入最后一个环节。" }
+        ]
+      },
+      p_think: {
+        role: "提示词节点 · 评估第一步",
+        title: "EVALUATE_THINK_PROMPT",
+        desc: "不约束输出格式，先写判断依据，再交给主评估打标签。",
+        chips: ["evaluate_answer"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [{
+          key: "EVALUATE_THINK_PROMPT",
+          text: `在评估这道面试题的回答质量之前，请先进行深入分析。
+
+【面试问题】
+{question}
+
+【候选人回答】
+{answer}
+
+请分析以下几点（中文，4-6句话）：
+1. 候选人具体说明了哪些技术要点？（列举实质性内容）
+2. 有哪些关键技术点完全未提及或一带而过？
+3. 候选人是在真实理解基础上作答，还是在背诵模板答案？有何判断依据？
+4. 回答的技术深度和覆盖广度总体如何？
+
+直接输出分析内容，不加任何前缀标签。`
+        }]
+      },
+      p_answer: {
+        role: "提示词节点 · 评估第二步",
+        title: "EVALUATE_ANSWER_PROMPT",
+        desc: "只输出四档标签，作为 generate_response 的路由信号。",
+        chips: ["evaluate_answer"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [{
+          key: "EVALUATE_ANSWER_PROMPT",
+          text: `请评估候选人对以下面试问题的回答质量。
+
+【问题】
+{question}
+
+【候选人回答】
+{answer}
+
+请只输出以下4个标签之一，不要任何其他内容：
+- excellent：回答有具体技术细节/量化数据/原理解释，深度足够
+- adequate：回答方向正确但缺乏深度，表述较笼统
+- weak：回答方向偏差、过于表面或明显不理解
+- no_answer：明确表示不知道、回答为空或内容无关`
+        }]
+      },
+      p_report: {
+        role: "提示词节点 · 终态报告",
+        title: "GENERATE_REPORT_PROMPT",
+        desc: "FINISHED 后把整场面试收成五维结构，配合 structured output 落库。",
+        chips: ["generate_report"],
+        file: "backend/agents/interview/prompts.py",
+        sources: [{
+          key: "GENERATE_REPORT_PROMPT",
+          text: `请基于以下模拟面试记录，生成五维度评估报告。
+
+【岗位】{position}
+【总轮数】{total_turns}
+
+【历史摘要（前期对话压缩）】
+{history_summary}
+
+【近期完整对话】
+{conversation}
+
+五个评估维度及权重：
+1. 技术深度（35%）：技术知识掌握程度、概念理解深度、原理解释能力
+2. 表达逻辑（20%）：回答条理性、是否使用 STAR 结构、语言表达清晰度
+3. 项目经验（25%）：项目贡献清晰度、技术选型理由、难点解决过程
+4. 抗压反应（10%）：遇到不会的问题如何应对、是否能快速调整思路
+5. 整体印象（10%）：积极性、学习态度、对岗位的准备程度
+
+评分标准：
+- 90-100：远超初级岗位期望
+- 75-89： 达到初级岗位要求
+- 60-74： 基本达标，有明显提升空间
+- 45-59： 差距较大，需系统补强
+- 0-44：  尚未达到申请门槛
+
+输出要求：
+- overall_score：五维度加权平均（技术深度35% + 项目经验25% + 表达逻辑20% + 抗压反应10% + 整体印象10%）
+- strengths：找出2-3条候选人在面试中真实表现出的优势
+- improvements：基于实际表现，提出2-3条最重要的改进方向
+- overall_comment：2-3句综合评语，概括候选人整体面试表现
+- recommended_topics：列出3-5个候选人需要重点复习的知识点
+- next_step_advice：给出一句具体的下一步备考建议`
+        }]
+      }
+    };
+
+    const detail = {
+      role: document.getElementById("role"),
+      title: document.getElementById("title"),
+      desc: document.getElementById("desc"),
+      chips: document.getElementById("chips"),
+      points: document.getElementById("points"),
+      sourceWrap: document.getElementById("sourceWrap"),
+      sourceTabs: document.getElementById("sourceTabs"),
+      sourceMeta: document.getElementById("sourceMeta"),
+      sourceText: document.getElementById("sourceText")
+    };
+
+    function collectSources(info) {
+      if (info.sources) return { file: info.file, sources: info.sources };
+      const ids = info.promptIds || [];
+      const sources = [];
+      let file = "";
+      ids.forEach(id => {
+        const p = PROMPT_NODES[id];
+        if (!p) return;
+        file = p.file;
+        p.sources.forEach(s => sources.push({ key: s.key, text: s.text }));
+      });
+      return { file, sources };
+    }
+
+    function renderSource(pack, activeKey) {
+      if (!pack.sources.length) {
+        detail.sourceWrap.hidden = true;
+        return;
+      }
+      detail.sourceWrap.hidden = false;
+      const current = pack.sources.find(s => s.key === activeKey) || pack.sources[0];
+      detail.sourceTabs.innerHTML = pack.sources.map(s =>
+        `<button class="tab${s.key === current.key ? " active" : ""}" data-key="${s.key}">${s.key}</button>`
+      ).join("");
+      detail.sourceMeta.textContent = `${pack.file}  ·  ${current.key}  ·  设计原文`;
+      detail.sourceText.textContent = current.text;
+      detail.sourceTabs.querySelectorAll(".tab").forEach(tab => {
+        tab.onclick = () => renderSource(pack, tab.dataset.key);
+      });
+    }
+
+    function render(info) {
+      detail.role.textContent = info.role;
+      detail.title.textContent = info.title;
+      detail.desc.textContent = info.desc;
+      detail.chips.innerHTML = (info.chips || []).map(c => `<span class="chip">${c}</span>`).join("");
+      detail.points.innerHTML = (info.points || []).map(p => `<li>${p}</li>`).join("");
+      renderSource(collectSources(info));
+    }
+
+    function highlightNodes(ids) {
+      document.querySelectorAll(".node").forEach(n => n.classList.toggle("active", ids.includes(n.dataset.id)));
+    }
+
+    function selectNode(id) {
+      document.querySelectorAll(".stage").forEach(s => s.classList.remove("active"));
+      if (PROMPT_NODES[id]) {
+        const host = Object.keys(NODES).find(k => (NODES[k].promptIds || []).includes(id));
+        highlightNodes(host ? [id, host] : [id]);
+        render(PROMPT_NODES[id]);
+        return;
+      }
+      if (NODES[id]) {
+        highlightNodes([id, ...(NODES[id].promptIds || [])]);
+        render(NODES[id]);
+      }
+    }
+
+    document.querySelectorAll(".node").forEach(n => {
+      n.addEventListener("click", () => selectNode(n.dataset.id));
+    });
+    document.querySelectorAll(".stage").forEach(s => {
+      s.addEventListener("click", () => {
+        document.querySelectorAll(".stage").forEach(x => x.classList.toggle("active", x === s));
+        const info = STAGES[s.dataset.stage];
+        highlightNodes(info.promptIds || []);
+        render(info);
+      });
+    });
+
+    const TALK = ["e1", "e2", "e3", "e4", "e5", "e6"];
+    const REPORT = ["e1", "e2", "e7", "e8", "e9", "e6"];
+    const edgeMap = {
+      e1: "load", e2: "check", e3: "eval", e4: "resp", e5: "mem", e6: "end",
+      e7: "report", e8: "saveR", e9: "mem"
+    };
+
+    const pauseBtn = document.getElementById("pauseBtn");
+    const player = {
+      running: false,
+      paused: false,
+      token: 0
+    };
+
+    function clearHot() {
+      document.querySelectorAll(".edge").forEach(e => {
+        e.classList.remove("hot");
+        e.setAttribute("marker-end", "url(#arrow)");
+      });
+    }
+
+    function setPauseUi() {
+      if (!player.running) {
+        pauseBtn.textContent = "暂停";
+        pauseBtn.disabled = true;
+        return;
+      }
+      pauseBtn.disabled = false;
+      pauseBtn.textContent = player.paused ? "继续" : "暂停";
+    }
+
+    function wait(ms) {
+      return new Promise(resolve => {
+        const start = performance.now();
+        const step = (now) => {
+          if (!player.running) return resolve("stop");
+          if (player.paused) {
+            requestAnimationFrame(step);
+            return;
+          }
+          if (now - start >= ms) return resolve("ok");
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+    }
+
+    async function play(path, startId) {
+      player.token += 1;
+      const myToken = player.token;
+      player.running = true;
+      player.paused = false;
+      setPauseUi();
+
+      clearHot();
+      const token = document.getElementById("token");
+      token.setAttribute("opacity", "1");
+      selectNode(startId);
+
+      for (const id of path) {
+        if (myToken !== player.token) return;
+        const edge = document.getElementById(id);
+        edge.classList.add("hot");
+        edge.setAttribute("marker-end", "url(#arrowHot)");
+        const len = edge.getTotalLength();
+        for (let i = 0; i <= 36; i++) {
+          if (myToken !== player.token) return;
+          while (player.paused && player.running && myToken === player.token) {
+            await wait(40);
+          }
+          if (!player.running || myToken !== player.token) return;
+          const p = edge.getPointAtLength((i / 36) * len);
+          token.setAttribute("cx", p.x);
+          token.setAttribute("cy", p.y);
+          const status = await wait(60);
+          if (status === "stop" || myToken !== player.token) return;
+        }
+        if (edgeMap[id]) selectNode(edgeMap[id]);
+      }
+
+      if (myToken === player.token) {
+        player.running = false;
+        player.paused = false;
+        setPauseUi();
+      }
+    }
+
+    function stopPlay() {
+      player.token += 1;
+      player.running = false;
+      player.paused = false;
+      setPauseUi();
+    }
+
+    document.getElementById("playTalk").onclick = () => play(TALK, "start");
+    document.getElementById("playReport").onclick = () => play(REPORT, "start");
+    pauseBtn.onclick = () => {
+      if (!player.running) return;
+      player.paused = !player.paused;
+      setPauseUi();
+    };
+    const OVERVIEW = {
+      role: "先看总览",
+      title: "Prompt 是工作流的语义层",
+      desc: "节点决定「调用谁、写回哪些 State」；Prompt 决定「模型扮演谁、本轮产出什么」。没有 Prompt，图只能空转；没有图，Prompt 无法按阶段、按质量被选中。",
+      chips: ["控制层 = graph/nodes 规则", "语义层 = prompts.py"],
+      points: ["点工作流节点看它调用了哪些 Prompt", "点虚线框提示词节点，右侧展示 prompts.py 设计原文", "多 key 的 Prompt（如 TECH_BASE / PROJECT）可用页签切换原文"]
+    };
+
+    document.getElementById("reset").onclick = () => {
+      stopPlay();
+      clearHot();
+      document.getElementById("token").setAttribute("opacity", "0");
+      document.querySelectorAll(".node,.stage").forEach(n => n.classList.remove("active"));
+      render(OVERVIEW);
+    };
+
+    render(OVERVIEW);
+  </script>
+</body>
+</html>

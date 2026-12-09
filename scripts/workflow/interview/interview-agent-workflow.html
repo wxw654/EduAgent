@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>模拟面试 Agent · LangGraph 工作流</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --ink: #0f172a;
+      --muted: #475569;
+      --line: #94a3b8;
+      --card: #fff;
+      --teal: #0d9488;
+      --teal-soft: #ccfbf1;
+      --blue: #2563eb;
+      --blue-soft: #dbeafe;
+      --violet: #6d28d9;
+      --amber: #b45309;
+      --token: #ea580c;
+      --bar: #0f172a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+    .wrap { display: flex; flex-direction: column; height: 100%; }
+    header {
+      background: var(--bar); color: #fff; padding: 14px 24px 12px;
+    }
+    header h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    header p { margin: 6px 0 0; font-size: 12px; color: #94a3b8; }
+    .caption {
+      background: #fff; margin: 12px 16px 0; padding: 14px 18px;
+      border: 1px solid #e2e8f0; border-radius: 12px;
+    }
+    .caption .t { font-size: 30px; font-weight: 700; line-height: 1.35; }
+    .caption .c { margin-top: 8px; font-size: 26px; line-height: 1.35; color: var(--violet); font-family: Consolas, "Sarasa Mono SC", monospace; }
+    .stage { flex: 1; min-height: 0; padding: 8px 8px 0; }
+    svg { width: 100%; height: 100%; display: block; }
+    .node { fill: #fff; stroke: #64748b; stroke-width: 2; }
+    .node.active { fill: var(--teal-soft); stroke: var(--teal); stroke-width: 4; }
+    .node.done { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 2.5; }
+    .node.hidden { opacity: 0; }
+    .label { font-size: 15px; font-weight: 700; fill: var(--ink); text-anchor: middle; }
+    .sub { font-size: 11px; fill: var(--muted); text-anchor: middle; }
+    .node.active + .label, .label.active { fill: var(--teal); }
+    .edge { fill: none; stroke: var(--line); stroke-width: 2.5; marker-end: url(#arrow); }
+    .edge.cond { stroke: var(--violet); stroke-width: 3; marker-end: url(#arrowV); }
+    .edge.lit { stroke: var(--teal); stroke-width: 5; marker-end: url(#arrowT); }
+    .edge.hidden { opacity: 0; }
+    .lane { fill: #f0fdfa; stroke: #99f6e4; stroke-width: 2; rx: 16; }
+    .lane.report { fill: #fffbeb; stroke: #fde047; }
+    .lane.hidden { opacity: 0; }
+    .elabel { font-size: 11px; fill: var(--violet); text-anchor: middle; }
+    .token { fill: var(--token); stroke: #fff; stroke-width: 3; }
+    .legend { font-size: 11px; fill: var(--muted); }
+    .controls {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 12px 16px 14px; background: #fff; border-top: 1px solid #e2e8f0;
+    }
+    button {
+      height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #cbd5e1;
+      background: #fff; color: var(--ink); font-size: 14px; cursor: pointer;
+    }
+    button:hover { background: #f1f5f9; }
+    button:disabled { opacity: .4; cursor: default; }
+    button.primary {
+      background: var(--teal); color: #fff; border-color: var(--teal);
+      min-width: 96px; font-weight: 700;
+    }
+    button.primary.paused { background: #ea580c; border-color: #ea580c; }
+    input[type=range] { flex: 1; min-width: 160px; accent-color: var(--teal); }
+    .meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    select { height: 36px; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 8px; }
+    kbd { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>模拟面试 Agent · LangGraph 状态图执行</h1>
+    <p>StateGraph(InterviewState) → add_node / add_edge / add_conditional_edges → compile(checkpointer)</p>
+  </header>
+  <div class="caption">
+    <div class="t" id="title">就绪 · 按播放开始</div>
+    <div class="c" id="code">空格键暂停 / 继续 · ← → 单步 · Home 重头</div>
+  </div>
+  <div class="stage">
+    <svg id="svg" viewBox="0 0 1000 720" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
+        </marker>
+        <marker id="arrowV" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#6d28d9"/>
+        </marker>
+        <marker id="arrowT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#0d9488"/>
+        </marker>
+      </defs>
+    </svg>
+  </div>
+  <div class="controls">
+    <button id="btnRestart" title="重头 (Home)">⏮ 重头</button>
+    <button id="btnPrev" title="上一步 (←)">◀ 上一步</button>
+    <button id="btnPlay" class="primary" title="播放 / 暂停 (Space)">▶ 播放</button>
+    <button id="btnNext" title="下一步 (→)">下一步 ▶</button>
+    <input id="seek" type="range" min="0" max="0" value="0" />
+    <span class="meta" id="counter">0 / 0</span>
+    <label class="meta">速度
+      <select id="speed">
+        <option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
+    </label>
+    <span class="meta"><kbd>Space</kbd> 暂停</span>
+  </div>
+</div>
+<script>
+const NODES = {
+  START:              { x: 500, y: 46,  w: 92,  h: 36, kind: "pill",  title: "START",              sub: "图入口" },
+  load_context:       { x: 500, y: 118, w: 168, h: 48, kind: "box",   title: "load_context",       sub: "每轮加载上下文" },
+  check_stage:        { x: 500, y: 214, w: 150, h: 56, kind: "diam",  title: "check_stage",        sub: "条件路由节点" },
+  evaluate_answer:    { x: 198, y: 330, w: 176, h: 48, kind: "box",   title: "evaluate_answer",    sub: "评估回答质量" },
+  generate_response:  { x: 198, y: 418, w: 176, h: 48, kind: "box",   title: "generate_response",  sub: "生成面试官回复" },
+  generate_report:    { x: 802, y: 330, w: 176, h: 48, kind: "box",   title: "generate_report",    sub: "五维度结构化报告" },
+  save_report:        { x: 802, y: 418, w: 176, h: 48, kind: "box",   title: "save_report",        sub: "报告落库 finished" },
+  save_memory:        { x: 500, y: 530, w: 188, h: 48, kind: "box",   title: "save_memory",        sub: "摘要 UPSERT（两路共用）" },
+  END:                { x: 500, y: 610, w: 92,  h: 36, kind: "pill",  title: "END",                sub: "本轮结束" },
+};
+
+const EDGES = {
+  e_start:   { kind: "edge", d: "M500 64 L500 94",                 label: null, lx: 0, ly: 0 },
+  e_load:    { kind: "edge", d: "M500 142 L500 184",               label: null, lx: 0, ly: 0 },
+  e_talk:    { kind: "cond", d: "M425 214 L198 214 L198 306",      label: "else → evaluate_answer", lx: 300, ly: 200 },
+  e_eval:    { kind: "edge", d: "M198 354 L198 394",               label: null, lx: 0, ly: 0 },
+  e_resp:    { kind: "edge", d: "M198 442 L198 530 L406 530",      label: null, lx: 0, ly: 0 },
+  e_report:  { kind: "cond", d: "M575 214 L802 214 L802 306",      label: "finished → generate_report", lx: 700, ly: 200 },
+  e_genrep:  { kind: "edge", d: "M802 354 L802 394",               label: null, lx: 0, ly: 0 },
+  e_saverep: { kind: "edge", d: "M802 442 L802 530 L594 530",      label: null, lx: 0, ly: 0 },
+  e_mem:     { kind: "edge", d: "M500 554 L500 592",               label: null, lx: 0, ly: 0 },
+};
+
+const ALL_N = Object.keys(NODES);
+const ALL_E = Object.keys(EDGES);
+
+function step(title, code, opts = {}) {
+  return {
+    title, code,
+    nodes: opts.nodes || [],
+    edges: opts.edges || [],
+    active: opts.active || null,
+    done: opts.done || [],
+    lit: opts.lit || [],
+    token: opts.token || null,
+    lanes: opts.lanes !== false,
+    hold: opts.hold || 1100,
+  };
+}
+
+const STEPS = [];
+STEPS.push(step("① 创建状态图  StateGraph(InterviewState)",
+  "builder = StateGraph(InterviewState)    # 每轮返回 dict，由 LangGraph 合并进 State",
+  { nodes: [], edges: [], lanes: false, hold: 1400 }));
+
+const addOrder = [
+  ["START", "builder 隐式入口 START"],
+  ["load_context", 'builder.add_node("load_context", load_context_node)'],
+  ["check_stage", 'builder.add_node("check_stage", check_stage_node)'],
+  ["evaluate_answer", 'builder.add_node("evaluate_answer", evaluate_answer_node)'],
+  ["generate_response", 'builder.add_node("generate_response", generate_response_node)'],
+  ["generate_report", 'builder.add_node("generate_report", generate_report_node)'],
+  ["save_report", 'builder.add_node("save_report", save_report_node)'],
+  ["save_memory", 'builder.add_node("save_memory", save_memory_node)  # 两路共用同一节点'],
+  ["END", "隐式终点 END"],
+];
+addOrder.forEach(([id, code], i) => {
+  const nodes = addOrder.slice(0, i + 1).map(x => x[0]);
+  STEPS.push(step("② 注册节点  add_node（节点只出现一次，save_memory 被两路复用）", code, {
+    nodes, active: id, done: nodes.slice(0, -1), lanes: false, hold: 900,
+  }));
+});
+
+const edgeOrder = [
+  ["e_start", 'builder.add_edge(START, "load_context")'],
+  ["e_load", 'builder.add_edge("load_context", "check_stage")'],
+  ["e_eval", 'builder.add_edge("evaluate_answer", "generate_response")'],
+  ["e_resp", 'builder.add_edge("generate_response", "save_memory")'],
+  ["e_genrep", 'builder.add_edge("generate_report", "save_report")'],
+  ["e_saverep", 'builder.add_edge("save_report", "save_memory")'],
+  ["e_mem", 'builder.add_edge("save_memory", END)'],
+];
+edgeOrder.forEach(([eid, code], i) => {
+  const edges = edgeOrder.slice(0, i + 1).map(x => x[0]);
+  STEPS.push(step("③ 固定边  add_edge（无条件，执行完当前节点就走下一条）", code, {
+    nodes: ALL_N, edges, lit: [eid], lanes: false, hold: 850,
+  }));
+});
+
+[["e_talk", 'add_conditional_edges(..., path_map={"evaluate_answer": "evaluate_answer"})'],
+ ["e_report", 'add_conditional_edges(..., path_map={"generate_report": "generate_report"})']
+].forEach(([eid, code], i) => {
+  const edges = [...edgeOrder.map(x => x[0]), "e_talk", "e_report"].slice(0, 7 + i + 1);
+  STEPS.push(step("④ 条件边  add_conditional_edges(check_stage, _route_after_check_stage)", code, {
+    nodes: ALL_N, edges, lit: [eid], hold: 1400,
+  }));
+});
+
+STEPS.push(step("⑤ compile：挂 MemorySaver，多轮 State 按 thread_id 持久化",
+  'return builder.compile(checkpointer=get_memory_saver("interview"))',
+  { nodes: ALL_N, edges: ALL_E, hold: 1500 }));
+
+function runPath(prefix, seq) {
+  let done = [];
+  let lit = [];
+  seq.forEach(([nid, incoming, cap, code]) => {
+    if (incoming) {
+      STEPS.push(step(prefix + "  " + cap, code, {
+        nodes: ALL_N, edges: ALL_E, done: [...done], lit: [...lit], token: incoming, hold: 700,
+      }));
+      lit = [...lit, incoming];
+    }
+    STEPS.push(step(prefix + "  " + cap, code, {
+      nodes: ALL_N, edges: ALL_E, active: nid, done: [...done], lit: [...lit], hold: 1300,
+    }));
+    done = [...done, nid];
+  });
+}
+
+runPath("⑥ 对话轮执行", [
+  ["START", null, "学员消息到达，从 START 进入本轮图", "graph.ainvoke(state, config={thread_id})"],
+  ["load_context", "e_start", "执行 load_context_node，返回 dict 合并进 State", "START → load_context"],
+  ["check_stage", "e_load", "执行 check_stage_node，再走条件路由函数", "load_context → check_stage"],
+  ["evaluate_answer", "e_talk", "路由：current_stage ≠ finished → evaluate_answer", '_route_after_check_stage(state) == "evaluate_answer"'],
+  ["generate_response", "e_eval", "固定边前进：评估完立刻生成面试官回复", "evaluate_answer → generate_response"],
+  ["save_memory", "e_resp", "两路汇合到同一节点 save_memory", "generate_response → save_memory"],
+  ["END", "e_mem", "本轮图跑完 END，等待下一轮再从 START 进入", "save_memory → END"],
+]);
+
+runPath("⑦ 终态轮执行", [
+  ["START", null, "最后一轮：阶段已被推进到 FINISHED", "graph.ainvoke(state, config={thread_id})"],
+  ["load_context", "e_start", "仍先 load_context（刷新摘要）", "START → load_context"],
+  ["check_stage", "e_load", "check_stage 维持 FINISHED，交给条件路由", "load_context → check_stage"],
+  ["generate_report", "e_report", "路由：current_stage == finished → generate_report", '_route_after_check_stage(state) == "generate_report"'],
+  ["save_report", "e_genrep", "固定边：报告写入 interview_sessions", "generate_report → save_report"],
+  ["save_memory", "e_saverep", "再次汇合到同一 save_memory 节点", "save_report → save_memory"],
+  ["END", "e_mem", "面试图执行结束（checkpointer 仍保留完整 State）", "save_memory → END"],
+]);
+
+STEPS.push(step("⑧ 拓扑一览：一条主干 + 一处分叉 + 同一 save_memory 汇合到 END",
+  "START → load_context → check_stage ─┬─ evaluate_answer → generate_response ─┐",
+  { nodes: ALL_N, edges: ALL_E, done: ALL_N, lit: ALL_E, hold: 2000 }));
+
+/* ---------- SVG ---------- */
+const svg = document.getElementById("svg");
+const NS = "http://www.w3.org/2000/svg";
+function el(name, attrs, text) {
+  const n = document.createElementNS(NS, name);
+  Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v));
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+svg.appendChild(el("rect", { id: "laneTalk", class: "lane hidden", x: 90, y: 286, width: 216, height: 196 }));
+svg.appendChild(el("text", { id: "laneTalkT", class: "elabel hidden", x: 198, y: 278, fill: "#0d9488" }, "对话路径  route = evaluate_answer"));
+svg.appendChild(el("rect", { id: "laneRep", class: "lane report hidden", x: 694, y: 286, width: 216, height: 196 }));
+svg.appendChild(el("text", { id: "laneRepT", class: "elabel hidden", x: 802, y: 278, fill: "#b45309" }, "报告路径  route = generate_report"));
+
+Object.entries(EDGES).forEach(([id, e]) => {
+  svg.appendChild(el("path", { id: "edge-" + id, class: "edge " + e.kind + " hidden", d: e.d }));
+  if (e.label) svg.appendChild(el("text", { id: "elabel-" + id, class: "elabel hidden", x: e.lx, y: e.ly }, e.label));
+});
+
+Object.entries(NODES).forEach(([id, n]) => {
+  const g = el("g", { id: "node-" + id, class: "hidden" });
+  if (n.kind === "diam") {
+    const hw = n.w / 2 + 8, hh = n.h / 2 + 4;
+    g.appendChild(el("polygon", { class: "node", points: `${n.x},${n.y - hh} ${n.x + hw},${n.y} ${n.x},${n.y + hh} ${n.x - hw},${n.y}` }));
+  } else {
+    g.appendChild(el("rect", { class: "node", x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: n.kind === "pill" ? 18 : 10 }));
+  }
+  g.appendChild(el("text", { class: "label", x: n.x, y: n.kind === "pill" ? n.y + 5 : n.y - 2 }, n.title));
+  if (n.kind !== "pill") g.appendChild(el("text", { class: "sub", x: n.x, y: n.y + 16 }, n.sub));
+  svg.appendChild(g);
+});
+
+svg.appendChild(el("circle", { id: "token", class: "token", r: 8, cx: -20, cy: -20, visibility: "hidden" }));
+
+const legendY = 690;
+[["#ccfbf1", "#0d9488", "正在执行"], ["#dbeafe", "#2563eb", "已执行"], ["#6d28d9", "#6d28d9", "条件边"], ["#fff", "#94a3b8", "固定边 add_edge"]].forEach((it, i) => {
+  const x = 40 + i * 150;
+  svg.appendChild(el("rect", { x, y: legendY - 10, width: 16, height: 14, rx: 3, fill: it[0], stroke: it[1] }));
+  svg.appendChild(el("text", { class: "legend", x: x + 22, y: legendY + 2 }, it[2]));
+});
+svg.appendChild(el("circle", { cx: 680, cy: legendY - 3, r: 5, fill: "#ea580c", stroke: "#fff" }));
+svg.appendChild(el("text", { class: "legend", x: 690, y: legendY + 2 }, "执行令牌"));
+
+function pathLen(d) {
+  const p = el("path", { d });
+  svg.appendChild(p);
+  const L = p.getTotalLength();
+  p.remove();
+  return L;
+}
+const PATH_LEN = {};
+Object.entries(EDGES).forEach(([id, e]) => { PATH_LEN[id] = pathLen(e.d); });
+
+function pointAt(eid, t) {
+  const p = document.getElementById("edge-" + eid);
+  return p.getPointAtLength(Math.max(0, Math.min(1, t)) * PATH_LEN[eid]);
+}
+
+function apply(s) {
+  document.getElementById("title").textContent = s.title;
+  document.getElementById("code").textContent = s.code;
+  const showLanes = s.lanes && s.nodes.includes("evaluate_answer");
+  ["laneTalk", "laneTalkT", "laneRep", "laneRepT"].forEach(id => {
+    document.getElementById(id).classList.toggle("hidden", !showLanes);
+  });
+  ALL_N.forEach(id => {
+    const g = document.getElementById("node-" + id);
+    g.classList.toggle("hidden", !s.nodes.includes(id));
+    const shape = g.querySelector(".node");
+    shape.classList.toggle("active", s.active === id);
+    shape.classList.toggle("done", s.done.includes(id) && s.active !== id);
+  });
+  ALL_E.forEach(id => {
+    const p = document.getElementById("edge-" + id);
+    p.classList.toggle("hidden", !s.edges.includes(id));
+    p.classList.toggle("lit", s.lit.includes(id) || s.token === id);
+    const lab = document.getElementById("elabel-" + id);
+    if (lab) lab.classList.toggle("hidden", !s.edges.includes(id));
+  });
+  const tok = document.getElementById("token");
+  if (s.token) {
+    const pt = pointAt(s.token, tokenT);
+    tok.setAttribute("cx", pt.x);
+    tok.setAttribute("cy", pt.y);
+    tok.setAttribute("visibility", "visible");
+  } else {
+    tok.setAttribute("visibility", "hidden");
+  }
+}
+
+/* ---------- player ---------- */
+let idx = 0;
+let playing = false;
+let timer = null;
+let tokenT = 1;
+let tokenAnim = null;
+const seek = document.getElementById("seek");
+const btnPlay = document.getElementById("btnPlay");
+seek.max = STEPS.length - 1;
+
+function show(i, opts = {}) {
+  idx = Math.max(0, Math.min(STEPS.length - 1, i));
+  tokenT = opts.tokenT != null ? opts.tokenT : 1;
+  apply(STEPS[idx]);
+  seek.value = idx;
+  document.getElementById("counter").textContent = (idx + 1) + " / " + STEPS.length;
+  document.getElementById("btnPrev").disabled = idx === 0;
+  document.getElementById("btnNext").disabled = idx === STEPS.length - 1;
+}
+
+function stopTimer() {
+  if (timer) { clearTimeout(timer); timer = null; }
+  if (tokenAnim) { cancelAnimationFrame(tokenAnim); tokenAnim = null; }
+}
+
+function setPlaying(on) {
+  playing = on;
+  btnPlay.textContent = on ? "⏸ 暂停" : "▶ 播放";
+  btnPlay.classList.toggle("paused", on);
+  if (!on) stopTimer();
+  else tick();
+}
+
+function delay() {
+  const speed = parseFloat(document.getElementById("speed").value);
+  return STEPS[idx].hold / speed;
+}
+
+function animateTokenThenAdvance() {
+  const s = STEPS[idx];
+  if (!s.token) {
+    timer = setTimeout(() => go(idx + 1), delay());
+    return;
+  }
+  const speed = parseFloat(document.getElementById("speed").value);
+  const dur = 520 / speed;
+  const t0 = performance.now();
+  tokenT = 0;
+  apply(s);
+  const loop = (now) => {
+    if (!playing) return;
+    tokenT = Math.min(1, (now - t0) / dur);
+    apply(s);
+    if (tokenT < 1) tokenAnim = requestAnimationFrame(loop);
+    else timer = setTimeout(() => go(idx + 1), delay());
+  };
+  tokenAnim = requestAnimationFrame(loop);
+}
+
+function tick() {
+  stopTimer();
+  if (!playing) return;
+  if (idx >= STEPS.length - 1) { setPlaying(false); return; }
+  animateTokenThenAdvance();
+}
+
+function go(i) {
+  stopTimer();
+  if (i >= STEPS.length) { show(STEPS.length - 1); setPlaying(false); return; }
+  show(i);
+  if (playing) tick();
+}
+
+document.getElementById("btnPlay").onclick = () => {
+  if (idx >= STEPS.length - 1) show(0);
+  setPlaying(!playing);
+};
+document.getElementById("btnPrev").onclick = () => { setPlaying(false); show(idx - 1); };
+document.getElementById("btnNext").onclick = () => { setPlaying(false); show(idx + 1); };
+document.getElementById("btnRestart").onclick = () => { setPlaying(false); show(0); };
+seek.oninput = () => { setPlaying(false); show(parseInt(seek.value, 10)); };
+document.getElementById("speed").onchange = () => { if (playing) tick(); };
+
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space") { e.preventDefault(); btnPlay.click(); }
+  if (e.code === "ArrowLeft") { setPlaying(false); show(idx - 1); }
+  if (e.code === "ArrowRight") { setPlaying(false); show(idx + 1); }
+  if (e.code === "Home") { setPlaying(false); show(0); }
+});
+
+show(0);
+</script>
+</body>
+</html>
